@@ -1,0 +1,920 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart Manual Duplex Print Studio</title>
+  <style>
+    :root { --pv-zoom: 1; --pv-base: max(480px, calc(100vh - 252px)); }
+    * { box-sizing: border-box; font-family: 'Segoe UI', sans-serif; }
+    body { margin: 0; background: #f1f5f9; color: #1e293b; height: 100vh; display: flex; flex-direction: column; }
+    header { background: #0f172a; color: #fff; padding: 12px 24px; display: flex; justify-content: space-between; align-items: center; }
+    header h1 { margin: 0; font-size: 18px; display: flex; align-items: center; gap: 10px; }
+    .a4-badge { background: #1e293b; color: #38bdf8; border: 1px solid #38bdf8; padding: 3px 9px; border-radius: 6px; font-size: 12px; font-weight: 700; }
+    .container { display: flex; flex: 1; overflow: hidden; }
+    
+    /* Left Controls Panel */
+    .left-panel { width: 390px; background: #ffffff; border-right: 1px solid #cbd5e1; padding: 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+    .drop-zone { border: 2px dashed #3b82f6; background: #eff6ff; border-radius: 10px; padding: 15px; text-align: center; cursor: pointer; transition: 0.2s; }
+    .drop-zone:hover, .drop-zone.dragover { background: #dbeafe; border-color: #1d4ed8; }
+    .btn-group { display: flex; gap: 8px; }
+    button { cursor: pointer; border: none; border-radius: 6px; padding: 9px 14px; font-weight: 600; font-size: 13px; transition: 0.15s; }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-primary { background: #2563eb; color: #fff; flex: 1; }
+    .btn-primary:hover:not(:disabled) { background: #1d4ed8; }
+    .btn-secondary { background: #e2e8f0; color: #1e293b; }
+    .btn-secondary:hover:not(:disabled) { background: #cbd5e1; }
+    .btn-danger { background: #fee2e2; color: #b91c1c; }
+    .btn-danger:hover:not(:disabled) { background: #fecaca; }
+    
+    .toggle-btn { flex: 1; background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; }
+    .toggle-btn.active { background: #0f172a; color: #fff; border-color: #0f172a; }
+
+    label { font-size: 13px; font-weight: 600; color: #475569; display: block; margin-bottom: 5px; }
+    select { width: 100%; padding: 9px; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 14px; }
+
+    .queue-box { border: 1px solid #e2e8f0; border-radius: 8px; max-height: 165px; overflow-y: auto; padding: 6px; background: #f8fafc; }
+    .queue-item { padding: 6px 8px; border-bottom: 1px solid #e2e8f0; font-size: 13px; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+    .queue-item.active { background: #dbeafe; font-weight: 700; border-radius: 4px; }
+    .queue-item.done { color: #16a34a; text-decoration: line-through; }
+    .remove-btn { background: transparent; color: #ef4444; padding: 2px 6px; font-size: 12px; border-radius: 4px; }
+    .remove-btn:hover { background: #fee2e2; }
+
+    /* Right Live Preview Panel */
+    .right-panel { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 10px; padding: 12px 16px; background: #e2e8f0; overflow-y: auto; }
+    .preview-header { width: 100%; flex: none; background: #fff; padding: 8px 14px; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); display: flex; flex-direction: column; gap: 6px; }
+    .preview-top-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .nav-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+    .zoom-label { font-size: 12px; font-weight: 700; color: #475569; min-width: 40px; text-align: center; }
+    .progress-track { width: 100%; height: 6px; background: #e2e8f0; border-radius: 4px; overflow: hidden; }
+    .progress-fill { height: 100%; width: 0%; background: #16a34a; transition: width 0.3s ease; }
+
+    /* Bigger preview: the frame height follows the window; the zoom buttons make it larger still */
+    .preview-frame { flex: none; display: flex; width: 100%; height: calc(var(--pv-base) * var(--pv-zoom)); margin: 0; overflow: auto; }
+    .preview-frame > * { margin: auto; }
+    .preview-frame img { max-height: 100%; max-width: 100%; background: #fff; box-shadow: 0 8px 24px rgba(0,0,0,0.18); border-radius: 4px; }
+    .preview-frame.zoomed img { max-width: none; }
+
+    /* Info line under the preview: scale %, printed size, cut-off warning */
+    .layout-info { font-size: 11.5px; color: #475569; display: none; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+    .layout-info .chip { background: #f1f5f9; border: 1px solid #e2e8f0; padding: 2px 8px; border-radius: 10px; font-weight: 600; }
+    .layout-info .ori { color: #1e40af; background: #dbeafe; border-color: #93c5fd; }
+    .layout-info .ok { color: #166534; background: #dcfce7; border-color: #86efac; }
+    .layout-info .bad { color: #991b1b; background: #fee2e2; border-color: #fca5a5; }
+    .layout-info .legend { color: #64748b; }
+    .layout-info .legend i { display: inline-block; width: 14px; height: 0; border-top: 2px dashed #2563eb; vertical-align: middle; margin-right: 4px; }
+    
+    /* Action Banner below Preview */
+    .action-banner { width: 100%; flex: none; position: sticky; bottom: 0; z-index: 10; background: #fff; padding: 10px 16px; border-radius: 10px; box-shadow: 0 4px 12px rgba(0,0,0,0.15); display: flex; justify-content: space-between; align-items: center; gap: 16px; border-left: 6px solid #2563eb; }
+    .action-banner.warning { border-left-color: #f59e0b; background: #fffbeb; }
+    .action-banner.error { border-left-color: #dc2626; background: #fef2f2; }
+    .action-banner.success { border-left-color: #16a34a; background: #f0fdf4; }
+    .spooler-tag { font-size: 12px; color: #475569; margin-top: 4px; font-weight: 500; }
+    .btn-continue { background: #16a34a; color: #fff; font-size: 15px; padding: 11px 22px; white-space: nowrap; }
+    .btn-continue:hover:not(:disabled) { background: #15803d; }
+
+    /* ---------- Page scale (like the Adobe print dialog) ---------- */
+    .scale-box { display: flex; flex-direction: column; gap: 6px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; }
+    .scale-box label.opt { display: flex; align-items: center; gap: 8px; font-weight: 500; color: #1e293b; margin: 0; cursor: pointer; font-size: 13px; }
+    .scale-box input[type=radio] { accent-color: #2563eb; width: 16px; height: 16px; }
+    .scale-box input[type=number] { width: 78px; padding: 5px 6px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 13px; }
+    .scale-box input[type=number]:disabled { background: #e2e8f0; color: #94a3b8; }
+    .scale-hint { font-size: 11px; color: #64748b; margin-top: 2px; }
+    .range-info { font-size: 12px; font-weight: 600; margin-top: 6px; color: #166534; }
+    .range-info.bad { color: #b91c1c; }
+
+    /* ---------- Printer flip animation ---------- */
+    /* "PDF finished" card: plain text instead of the flip animation */
+    .next-card { display: none; flex-direction: column; align-items: center; justify-content: center; gap: 12px; width: 100%; padding: 24px; text-align: center; }
+    .next-card .done-line { font-size: 22px; font-weight: 800; color: #166534; background: #dcfce7; border: 1px solid #86efac; padding: 10px 24px; border-radius: 14px; max-width: 100%; overflow-wrap: anywhere; }
+    .next-card .next-line { font-size: 19px; font-weight: 700; color: #1e293b; background: #fff; border: 2px solid #2563eb; padding: 12px 24px; border-radius: 14px; max-width: 100%; overflow-wrap: anywhere; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+    .next-card .next-line small { display: block; font-size: 13px; font-weight: 600; color: #64748b; margin-top: 4px; }
+    .next-card .hint-line { font-size: 14px; font-weight: 600; color: #475569; }
+    .flip-stage { display: none; flex-direction: column; align-items: center; justify-content: center; gap: 10px; width: 100%; height: 100%; overflow: hidden; }
+    .flip-title { font-size: 17px; font-weight: 700; color: #92400e; background: #fef3c7; border: 1px solid #fcd34d; padding: 6px 16px; border-radius: 20px; text-align: center; }
+    .flip-title.next { color: #166534; background: #dcfce7; border-color: #86efac; }
+    .flip-body { display: flex; align-items: center; justify-content: center; gap: 26px; flex-wrap: wrap; }
+    .scene { position: relative; width: 330px; height: 270px; perspective: 900px; flex: none; zoom: 1.15; }
+    .scene svg.printer { position: absolute; left: 0; top: 0; width: 330px; height: 270px; }
+    .paper { position: absolute; width: 72px; height: 102px; transform-style: preserve-3d; z-index: 5; opacity: 0; }
+    .paper.main.land { width: 102px; height: 72px; }
+    .paper .face { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; background: #fff; border: 1px solid #94a3b8; box-shadow: 0 3px 8px rgba(0,0,0,0.3); background-size: 100% 100%; background-repeat: no-repeat; }
+    .paper .back { transform: rotateY(180deg); display: flex; align-items: center; justify-content: center; font-size: 10px; color: #94a3b8; background-image: repeating-linear-gradient(#fff 0 9px, #e2e8f0 9px 10px); }
+    .paper .tag { backface-visibility: hidden; -webkit-backface-visibility: hidden; position: absolute; left: 50%; top: -20px; transform: translateX(-50%); background: #0f172a; color: #fff; font-size: 10px; padding: 2px 7px; border-radius: 8px; white-space: nowrap; }
+
+    /* paper: comes out of the tray, is lifted, flipped over, and goes back into the rear tray */
+    .scene.flip .paper.main { animation: paperFlip 7s ease-in-out infinite; }
+    @keyframes paperFlip {
+      0%   { left: 129px; top: 118px; transform: rotateY(0deg) scale(.9);  opacity: 0; }
+      8%   { left: 129px; top: 150px; transform: rotateY(0deg) scale(1);   opacity: 1; }
+      26%  { left: 129px; top: 158px; transform: rotateY(0deg) scale(1);   opacity: 1; }
+      42%  { left: 232px; top: 100px; transform: rotateY(0deg) scale(1.1); opacity: 1; }
+      58%  { left: 232px; top: 84px;  transform: rotateY(180deg) scale(1.1); opacity: 1; }
+      78%  { left: 129px; top: -4px;  transform: rotateY(180deg) scale(1); opacity: 1; }
+      92%  { left: 129px; top: 26px;  transform: rotateY(180deg) scale(.95); opacity: 1; }
+      100% { left: 129px; top: 44px;  transform: rotateY(180deg) scale(.95); opacity: 0; }
+    }
+    /* next PDF: printed pages are taken out, fresh paper goes in */
+    .scene.next .paper.main { animation: paperTake 6s ease-in-out infinite; }
+    @keyframes paperTake {
+      0%   { left: 129px; top: 118px; transform: scale(.9); opacity: 0; }
+      12%  { left: 129px; top: 154px; transform: scale(1);  opacity: 1; }
+      40%  { left: 129px; top: 158px; transform: scale(1);  opacity: 1; }
+      75%  { left: 250px; top: 150px; transform: scale(1.05) rotate(8deg); opacity: 1; }
+      100% { left: 290px; top: 150px; transform: scale(1.05) rotate(8deg); opacity: 0; }
+    }
+    .paper.blank { display: none; }
+    .scene.next .paper.blank { display: block; animation: paperBlank 6s ease-in-out infinite; }
+    @keyframes paperBlank {
+      0%, 45% { left: 129px; top: -30px; transform: scale(1); opacity: 0; }
+      60%  { left: 129px; top: -6px;  opacity: 1; }
+      85%  { left: 129px; top: 30px;  opacity: 1; }
+      100% { left: 129px; top: 44px;  opacity: 0; }
+    }
+    .paper.blank .face { background-image: repeating-linear-gradient(#fff 0 9px, #e2e8f0 9px 10px); }
+    .loop-arrow { position: absolute; left: 0; top: 0; width: 330px; height: 270px; z-index: 6; pointer-events: none; }
+    .loop-arrow path.dash { stroke-dasharray: 8 7; animation: dashMove 1.2s linear infinite; }
+    @keyframes dashMove { to { stroke-dashoffset: -30; } }
+    .scene.next .loop-arrow { display: none; }
+    .down-arrow { animation: bob 1s ease-in-out infinite; }
+    @keyframes bob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(7px); } }
+
+    .flip-steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; max-width: 330px; }
+    .flip-steps li { background: #fff; border-radius: 8px; padding: 8px 12px 8px 40px; font-size: 13px; font-weight: 600; color: #334155; position: relative; box-shadow: 0 1px 3px rgba(0,0,0,0.08); counter-increment: st; }
+    .flip-steps { counter-reset: st; }
+    .flip-steps li::before { content: counter(st); position: absolute; left: 10px; top: 50%; transform: translateY(-50%); width: 22px; height: 22px; border-radius: 50%; background: #2563eb; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 12px; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>🖨️ Smart Manual Duplex Print Studio <span class="a4-badge">Paper: A4</span></h1>
+  <button class="btn-danger" id="resetBtn" onclick="resetAll()">🗑️ Clear / Reset Queue</button>
+</header>
+
+<div class="container">
+  <!-- LEFT PANEL -->
+  <div class="left-panel">
+    <div class="drop-zone" id="dropZone">
+      <strong>📂 Drag and drop a folder or PDF files here</strong>
+      <p style="font-size:12px; color:#64748b; margin:6px 0 10px;">or choose them with the buttons below</p>
+      <div class="btn-group">
+        <button class="btn-primary" onclick="document.getElementById('fileInput').click()">Upload PDFs</button>
+        <button class="btn-secondary" onclick="document.getElementById('folderInput').click()">Upload Folder</button>
+      </div>
+      <input type="file" id="fileInput" multiple accept=".pdf" hidden onchange="handleFiles(this.files)" />
+      <input type="file" id="folderInput" webkitdirectory directory multiple hidden onchange="handleFiles(this.files)" />
+    </div>
+
+    <div>
+      <label>Printer:</label>
+      <select id="printerSelect" onchange="onPrinterChange()">
+        <option value="">Loading printers...</option>
+      </select>
+    </div>
+
+    <div>
+      <label>Color Mode:</label>
+      <div class="btn-group">
+        <button class="toggle-btn active" id="btnColor" onclick="setColor('color')">🎨 Color</button>
+        <button class="toggle-btn" id="btnBW" onclick="setColor('bw')">⬛ Black & White</button>
+      </div>
+    </div>
+
+    <div>
+      <label>Back Side Direction:</label>
+      <select id="backRotateSelect" onchange="syncSettings(); refreshPreviewSoon();">
+        <option value="false" selected>Normal (no turning)</option>
+        <option value="true">Turned 180° (use this if the back sides come out upside down)</option>
+      </select>
+    </div>
+
+    <div>
+      <label>Image Direction (A4 sheet stays the same):</label>
+      <div class="btn-group">
+        <button class="toggle-btn active" id="oAuto" onclick="setOrientation('auto')">🔄 Auto</button>
+        <button class="toggle-btn" id="oPortrait" onclick="setOrientation('portrait')">▯ Portrait</button>
+        <button class="toggle-btn" id="oLandscape" onclick="setOrientation('landscape')">▭ Landscape</button>
+      </div>
+      <div class="scale-hint" style="margin-top:6px;">The A4 sheet size never changes (always portrait). Only the image is turned inside it: Auto keeps the image as it is in the PDF, Portrait makes it upright, Landscape makes it horizontal (turned 90°). The preview shows exactly how it will print.</div>
+    </div>
+
+    <div>
+      <label>Color Accuracy:</label>
+      <div class="btn-group">
+        <button class="toggle-btn active" id="accNormal" onclick="setAccuracy('normal')">Normal</button>
+        <button class="toggle-btn" id="accOriginal" onclick="setAccuracy('original')">🎯 Original Color</button>
+      </div>
+      <div class="scale-hint" style="margin-top:6px;" id="accHint">Original Color prints with the exact colours of the PDF: High quality and the full amount of ink (Print Quality and Ink Usage below are ignored). Draft mode prints lighter colours - green can look faded and bluish.</div>
+    </div>
+
+    <div>
+      <label>Print Quality:</label>
+      <div class="btn-group">
+        <button class="toggle-btn" id="qDraft" onclick="setQuality('draft')">Draft (200 DPI)</button>
+        <button class="toggle-btn active" id="qStandard" onclick="setQuality('standard')">Standard (300 DPI)</button>
+        <button class="toggle-btn" id="qHigh" onclick="setQuality('high')">High (600 DPI)</button>
+      </div>
+    </div>
+
+    <div>
+      <label>Ink Usage (works with Draft, Standard and High):</label>
+      <div class="btn-group">
+        <button class="toggle-btn active" id="inkNormal" onclick="setInk('normal')">Normal</button>
+        <button class="toggle-btn" id="inkSaver" onclick="setInk('saver')" title="About 30% less ink">Saver</button>
+        <button class="toggle-btn" id="inkMax" onclick="setInk('max')" title="About 55% less ink">Max Saver</button>
+      </div>
+      <div class="scale-hint" style="margin-top:6px;">Saver makes every colour (and black text) a little lighter, so the printer uses about 30% less ink. Max Saver is about 55% less ink - good for drafts and reading copies. White stays white. The preview shows the lighter result.</div>
+    </div>
+
+    <div>
+      <label>Page Range (optional):</label>
+      <input type="text" id="pageRange" placeholder="e.g. 6-10  or  1-5, 8, 12-15  (empty = all pages)" oninput="onRangeInput()" style="width:100%; padding:8px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:14px; box-sizing:border-box;">
+      <div class="scale-hint" style="margin-top:6px;">Sheets are made from the selected pages in order: 1st page = front, 2nd page = back of the same sheet. Example 98-100: sheets are 98+99 and 100+blank. All front sides are sent to the printer as ONE job; after you flip the pile and press Continue, all back sides are sent as ONE job. The first sheet is printed first and the last sheet is printed last. The preview shows the page that is being printed.</div>
+      <div class="range-info" id="rangeInfo"></div>
+    </div>
+
+    <div>
+      <label>Page Scaling:</label>
+      <div class="scale-box">
+        <label class="opt"><input type="radio" name="scaleMode" value="fit" checked onchange="onScaleChange()"> Fit for printing margins</label>
+        <label class="opt"><input type="radio" name="scaleMode" value="actual" onchange="onScaleChange()"> Actual size</label>
+        <label class="opt"><input type="radio" name="scaleMode" value="shrink" onchange="onScaleChange()"> Shrink oversized pages</label>
+        <label class="opt"><input type="radio" name="scaleMode" value="custom" onchange="onScaleChange()"> Custom Scale
+          <input type="number" id="scalePct" value="100" min="10" max="400" step="1" disabled oninput="onScaleChange()"> %</label>
+        <div class="scale-hint">The preview on the right shows the real A4 sheet with this scale applied. If text is cut at the edges, use "Fit for printing margins" or "Shrink oversized pages". If the sheet has too much empty space, increase the Custom Scale.</div>
+      </div>
+    </div>
+
+    <div>
+      <label>Uploaded PDF files (<span id="queueCount">0</span>):</label>
+      <div class="queue-box" id="queueList">
+        <div style="color:#94a3b8; font-size:13px; text-align:center; padding:12px;">No files yet</div>
+      </div>
+    </div>
+
+    <button class="btn-primary" id="startBtn" style="padding:13px; font-size:15px;" onclick="startPrinting()">▶️ Start Duplex Printing (A4)</button>
+  </div>
+
+  <!-- RIGHT LIVE PREVIEW PANEL -->
+  <div class="right-panel">
+    <div class="preview-header">
+      <div class="preview-top-row">
+        <span id="previewTitle"><strong>Live Preview:</strong> Waiting...</span>
+        <div class="nav-controls">
+          <button class="btn-secondary" id="prevPageBtn" style="padding:5px 10px; display:none;" onclick="changePreviewPage(-1)">◀ Previous</button>
+          <button class="btn-secondary" id="nextPageBtn" style="padding:5px 10px; display:none;" onclick="changePreviewPage(1)">Next ▶</button>
+          <button class="btn-secondary" style="padding:5px 9px;" title="Smaller preview" onclick="zoomPreview(-1)">🔍−</button>
+          <span class="zoom-label" id="zoomLabel">100%</span>
+          <button class="btn-secondary" style="padding:5px 9px;" title="Bigger preview" onclick="zoomPreview(1)">🔍+</button>
+          <span id="phaseBadge" style="background:#e2e8f0; padding:5px 10px; border-radius:12px; font-size:12px; font-weight:700;">IDLE</span>
+        </div>
+      </div>
+      <div class="layout-info" id="layoutInfo"></div>
+      <div class="progress-track">
+        <div class="progress-fill" id="progressFill"></div>
+      </div>
+    </div>
+
+    <div class="preview-frame" id="previewFrame">
+      <div class="next-card" id="nextCard">
+        <div class="done-line" id="nextDoneLine"></div>
+        <div class="next-line" id="nextNextLine"></div>
+        <div class="hint-line" id="nextHintLine"></div>
+      </div>
+      <div class="flip-stage" id="flipStage">
+        <div class="flip-title" id="flipTitle"></div>
+        <div class="flip-body">
+          <div class="scene flip" id="flipScene">
+            <svg class="printer" viewBox="0 0 330 270" xmlns="http://www.w3.org/2000/svg">
+              <!-- rear paper tray -->
+              <polygon points="100,62 230,62 246,100 84,100" fill="#e2e8f0" stroke="#64748b" stroke-width="2"/>
+              <rect x="112" y="40" width="106" height="30" rx="3" fill="#f8fafc" stroke="#94a3b8"/>
+              <!-- body -->
+              <rect x="40" y="98" width="250" height="92" rx="14" fill="#d5dbe4" stroke="#64748b" stroke-width="2.5"/>
+              <rect x="56" y="108" width="218" height="24" rx="6" fill="#94a3b8"/>
+              <circle cx="258" cy="120" r="5" fill="#22c55e"/>
+              <rect x="72" y="150" width="186" height="14" rx="4" fill="#334155"/>
+              <!-- output tray -->
+              <polygon points="74,188 256,188 284,246 46,246" fill="#eef2f7" stroke="#64748b" stroke-width="2"/>
+              <rect x="150" y="238" width="30" height="8" rx="2" fill="#cbd5e1"/>
+              <!-- green arrow into rear tray -->
+              <g class="down-arrow">
+                <path d="M165 4 L165 28" stroke="#16a34a" stroke-width="7" stroke-linecap="round"/>
+                <path d="M152 20 L165 36 L178 20" fill="none" stroke="#16a34a" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+              </g>
+            </svg>
+            <!-- return arrow: output tray -> up -> rear tray -->
+            <svg class="loop-arrow" viewBox="0 0 330 270" xmlns="http://www.w3.org/2000/svg">
+              <defs><marker id="ah" markerWidth="8" markerHeight="8" refX="4" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#16a34a"/></marker></defs>
+              <path class="dash" d="M262 214 C 322 190, 326 90, 228 46" fill="none" stroke="#16a34a" stroke-width="4" marker-end="url(#ah)"/>
+            </svg>
+            <div class="paper main">
+              <div class="face front" id="paperFront"></div>
+              <div class="face back">Back side</div>
+            </div>
+            <div class="paper blank"><div class="face"></div></div>
+          </div>
+          <ul class="flip-steps" id="flipSteps"></ul>
+        </div>
+      </div>
+      <img id="previewImg" src="" alt="PDF preview will appear here" style="display:none;" />
+      <div id="previewPlaceholder" style="color:#64748b; font-size:15px;">After you upload a PDF, the preview of the current page will appear here.</div>
+    </div>
+
+    <div class="action-banner" id="actionBanner">
+      <div>
+        <div id="statusMessage" style="font-size:15px; font-weight:600;">Upload PDF files or a folder.</div>
+        <div class="spooler-tag" id="spoolerStepText"></div>
+      </div>
+      <button class="btn-continue" id="continueBtn" style="display:none;" onclick="continuePrinting()">Continue ➡️</button>
+    </div>
+  </div>
+</div>
+
+<script src="config.js"></script>
+<script>
+  const API = (window.API_BASE || '').replace(/\/$/, '');   // backend address (see config.js)
+  let colorMode = 'color';
+  let qualityMode = 'standard';
+  let accuracyMode = 'normal';       // normal | original
+  let inkMode = 'normal';            // normal | saver | max
+  let orientationMode = 'auto';      // auto | portrait | landscape
+  let settingsFromServerDone = false;
+  let lastPreviewKey = '';
+  let latestState = null;
+
+  function applyColorButtons(mode) {
+    colorMode = mode;
+    document.getElementById('btnColor').classList.toggle('active', mode === 'color');
+    document.getElementById('btnBW').classList.toggle('active', mode === 'bw');
+  }
+
+  function setColor(mode) {
+    applyColorButtons(mode);
+    syncSettings();
+    if (latestState && latestState.queue.length > 0 && latestState.current_index < latestState.queue.length) {
+      lastPreviewKey = '';
+      refreshPreviewImage(latestState.current_index, latestState.current_page, true);
+    }
+  }
+
+  function setQualityButtonsOnly(q) {
+    qualityMode = q;
+    document.getElementById('qDraft').classList.toggle('active', q === 'draft');
+    document.getElementById('qStandard').classList.toggle('active', q === 'standard');
+    document.getElementById('qHigh').classList.toggle('active', q === 'high');
+  }
+
+  function setQuality(q) {
+    qualityMode = q;
+    document.getElementById('qDraft').classList.toggle('active', q === 'draft');
+    document.getElementById('qStandard').classList.toggle('active', q === 'standard');
+    document.getElementById('qHigh').classList.toggle('active', q === 'high');
+    syncSettings();
+  }
+
+  // ---------- Color accuracy (Normal / Original Color) ----------
+  function applyAccuracyButtons(mode) {
+    accuracyMode = mode;
+    document.getElementById('accNormal').classList.toggle('active', mode === 'normal');
+    document.getElementById('accOriginal').classList.toggle('active', mode === 'original');
+    // Original colour decides quality and ink itself, so those buttons are locked
+    ['qDraft', 'qStandard', 'qHigh', 'inkNormal', 'inkSaver', 'inkMax'].forEach(id => {
+      document.getElementById(id).disabled = (mode === 'original');
+    });
+  }
+
+  function setAccuracy(mode) {
+    applyAccuracyButtons(mode);
+    syncSettings();
+    refreshPreviewSoon();
+  }
+
+  // ---------- Ink usage (Normal / Saver / Max Saver) ----------
+  function applyInkButtons(mode) {
+    inkMode = mode;
+    document.getElementById('inkNormal').classList.toggle('active', mode === 'normal');
+    document.getElementById('inkSaver').classList.toggle('active', mode === 'saver');
+    document.getElementById('inkMax').classList.toggle('active', mode === 'max');
+  }
+
+  function setInk(mode) {
+    applyInkButtons(mode);
+    syncSettings();
+    refreshPreviewSoon();
+  }
+
+  // ---------- Page orientation (Auto / Portrait / Landscape) ----------
+  function applyOrientationButtons(mode) {
+    orientationMode = mode;
+    document.getElementById('oAuto').classList.toggle('active', mode === 'auto');
+    document.getElementById('oPortrait').classList.toggle('active', mode === 'portrait');
+    document.getElementById('oLandscape').classList.toggle('active', mode === 'landscape');
+  }
+
+  function setOrientation(mode) {
+    applyOrientationButtons(mode);
+    syncSettings();
+    refreshPreviewSoon();
+  }
+
+  // ---------- Preview size (zoom) ----------
+  const ZOOM_STEPS = [1, 1.25, 1.5, 1.75, 2];
+  let zoomIdx = 0;
+  try { zoomIdx = Math.max(0, Math.min(ZOOM_STEPS.length - 1, parseInt(localStorage.getItem('previewZoomIdx') || '0', 10) || 0)); } catch (e) {}
+  function applyZoom() {
+    const z = ZOOM_STEPS[zoomIdx];
+    document.documentElement.style.setProperty('--pv-zoom', z);
+    document.getElementById('previewFrame').classList.toggle('zoomed', z > 1);
+    document.getElementById('zoomLabel').innerText = Math.round(z * 100) + '%';
+    try { localStorage.setItem('previewZoomIdx', String(zoomIdx)); } catch (e) {}
+  }
+  function zoomPreview(delta) {
+    zoomIdx = Math.max(0, Math.min(ZOOM_STEPS.length - 1, zoomIdx + delta));
+    applyZoom();
+  }
+
+
+  // ---------- Page scale ----------
+  function getScaleMode() {
+    const r = document.querySelector('input[name="scaleMode"]:checked');
+    return r ? r.value : 'fit';
+  }
+  function getScalePct() {
+    return parseFloat(document.getElementById('scalePct').value) || 100;
+  }
+
+  // Preview options that change how the sheet looks (colour, scale, printer)
+  function previewOptions() {
+    const printer = document.getElementById('printerSelect').value;
+    return `mode=${colorMode}&ink=${inkMode}&accuracy=${accuracyMode}&scale_mode=${getScaleMode()}&scale_pct=${getScalePct()}&orientation=${orientationMode}&printer=${encodeURIComponent(printer)}${(latestState && latestState.phase === 'PRINTING_EVEN') ? '&back=1&br=' + (latestState.back_rotate ? 1 : 0) : ''}`;
+  }
+  function previewUrl(pdfIdx, pageNum) {
+    return `${API}/preview/${pdfIdx}/${pageNum}?${previewOptions()}&t=${Date.now()}`;
+  }
+
+  // Redraw the preview right away when scale / printer changes
+  let previewTimer = null;
+  function refreshPreviewSoon() {
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(() => {
+      lastPreviewKey = '';
+      lastStageKey = '';
+      if (latestState && latestState.queue.length > 0 && latestState.current_index < latestState.queue.length) {
+        const isWait = (latestState.phase === 'WAIT_FLIP' || latestState.phase === 'WAIT_NEXT_PDF');
+        if (!isWait) refreshPreviewImage(latestState.current_index, latestState.current_page, true);
+        else updateFlipStage(latestState, true);
+      }
+    }, 150);
+  }
+
+  function onScaleChange() {
+    const custom = getScaleMode() === 'custom';
+    document.getElementById('scalePct').disabled = !custom;
+    syncSettings();
+    refreshPreviewSoon();
+  }
+
+  function onPrinterChange() {
+    syncSettings();
+    refreshPreviewSoon();
+  }
+
+  // Info line: scale %, printed size, cut-off warning
+  async function refreshLayoutInfo(pdfIdx, pageNum) {
+    const box = document.getElementById('layoutInfo');
+    try {
+      const res = await fetch(`${API}/layout/${pdfIdx}/${pageNum}?${previewOptions()}`);
+      const d = await res.json();
+      if (d.status !== 'ok') { box.style.display = 'none'; return; }
+      const fit = d.clipped
+        ? '<span class="chip bad">⚠ Red area will be cut off</span>'
+        : '<span class="chip ok">✔ Fits the printable area</span>';
+      const imgLabel = d.image_orientation === 'landscape' ? 'Landscape (horizontal)' : 'Portrait (vertical)';
+      const how = d.orientation_mode === 'auto' ? 'as in PDF' : 'selected';
+      const turned = (d.rotated ? '<span class="chip">↻ Image turned 90° inside the sheet</span>' : '') + (d.upside_down ? '<span class="chip">⟲ Back side turned 180°</span>' : '');
+      box.innerHTML =
+        `<span class="chip ori">📄 A4 sheet: fixed (portrait)</span>` +
+        `<span class="chip ori">🖼 Image: ${imgLabel} · ${how}</span>` + turned +
+        `<span class="chip">Scale: ${d.scale_pct}%</span>` +
+        `<span class="chip">Page: ${d.page_w_mm} × ${d.page_h_mm} mm</span>` +
+        `<span class="chip">Printed: ${d.printed_w_mm} × ${d.printed_h_mm} mm</span>` +
+        fit +
+        '<span class="legend"><i></i>Printer margin</span>';
+      box.style.display = 'flex';
+    } catch (e) {
+      box.style.display = 'none';
+    }
+  }
+
+  // ---------- Printer flip animation ----------
+  let lastStageKey = '';
+  function updateFlipStage(data, isWaitPhase) {
+    const stage = document.getElementById('flipStage');
+    const card = document.getElementById('nextCard');
+    const img = document.getElementById('previewImg');
+    if (!isWaitPhase || data.queue.length === 0 || data.current_index >= data.queue.length) {
+      stage.style.display = 'none';
+      card.style.display = 'none';
+      lastStageKey = '';
+      return;
+    }
+    img.style.display = 'none';
+    document.getElementById('previewPlaceholder').style.display = 'none';
+
+    // This PDF is completely printed: no animation, just plain text with the PDF numbers
+    if (data.phase === 'WAIT_NEXT_PDF') {
+      stage.style.display = 'none';
+      lastStageKey = '';
+      const n = data.queue.length;
+      const cur = data.current_index;
+      const nxt = data.queue[cur + 1];
+      document.getElementById('nextDoneLine').textContent = `✅ PDF ${cur + 1} of ${n} is complete - ${data.queue[cur].name}`;
+      document.getElementById('nextNextLine').innerHTML = '';
+      const nl = document.getElementById('nextNextLine');
+      nl.appendChild(document.createTextNode(nxt ? `Next PDF: PDF ${cur + 2} of ${n}` : 'No more PDFs'));
+      if (nxt) {
+        const sm = document.createElement('small');
+        sm.textContent = `${nxt.name} · ${nxt.total_pages} page${nxt.total_pages === 1 ? '' : 's'}`;
+        nl.appendChild(sm);
+      }
+      document.getElementById('nextHintLine').textContent = nxt
+        ? `Take the printed pages out, then press "Print next PDF (PDF ${cur + 2})" below.`
+        : '';
+      card.style.display = 'flex';
+      return;
+    }
+    card.style.display = 'none';
+    stage.style.display = 'flex';
+
+    const last = data.last_printed_page || 1;
+    const isFlip = data.phase === 'WAIT_FLIP';
+    const key = `${data.phase}_${data.current_index}_${last}_${previewOptions()}`;
+    if (key === lastStageKey) return;
+    lastStageKey = key;
+
+    const scene = document.getElementById('flipScene');
+    const title = document.getElementById('flipTitle');
+    const steps = document.getElementById('flipSteps');
+    const paperUrl = previewUrl(data.current_index, last);
+    document.getElementById('paperFront').style.backgroundImage = `url('${paperUrl}')`;
+    const paperEl = document.querySelector('.paper.main');
+    const probe = new Image();
+    probe.onload = () => paperEl.classList.toggle('land', probe.naturalWidth > probe.naturalHeight);
+    probe.src = paperUrl;
+
+    // restart CSS animation cleanly
+    scene.className = 'scene ' + (isFlip ? 'flip' : 'next');
+    void scene.offsetWidth;
+
+    if (isFlip) {
+      title.className = 'flip-title';
+      title.innerText = 'Front sides are printed - now flip the pile and put it back';
+      steps.innerHTML = [
+        `Take all printed sheets out of the front tray (top sheet = page ${last})`,
+        'Turn the whole pile over (printed side down)',
+        'Put it back in the rear tray, as the green arrow shows',
+        'Press the Continue button below - all back sides will print as one job'
+      ].map(t => `<li>${t}</li>`).join('');
+    } else {
+      title.className = 'flip-title next';
+      title.innerText = 'This PDF is done - load new paper for the next PDF';
+      steps.innerHTML = [
+        'Take all printed pages out of the front tray',
+        'Load fresh blank paper in the rear tray',
+        'Press the button below to start the next PDF'
+      ].map(t => `<li>${t}</li>`).join('');
+    }
+  }
+
+  // Page range typed: save it, then show the first selected page in the preview right away
+  let rangeTimer = null;
+  function onRangeInput() {
+    clearTimeout(rangeTimer);
+    rangeTimer = setTimeout(async () => {
+      await syncSettings();
+      lastPreviewKey = '';
+      pollStatus();
+    }, 500);
+  }
+
+  async function syncSettings() {
+    await fetch(API + '/update_settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(getSettings())
+    });
+  }
+
+  function refreshPreviewImage(pdfIdx, pageNum, force = false) {
+    const key = `${pdfIdx}_${pageNum}_${previewOptions()}`;
+    if (!force && key === lastPreviewKey) return;
+    lastPreviewKey = key;
+    const img = document.getElementById('previewImg');
+    img.src = previewUrl(pdfIdx, pageNum);
+    img.style.display = 'block';
+    document.getElementById('previewPlaceholder').style.display = 'none';
+    refreshLayoutInfo(pdfIdx, pageNum);
+  }
+
+  async function changePreviewPage(delta) {
+    if (!latestState || latestState.queue.length === 0) return;
+    const curPdf = latestState.queue[latestState.current_index];
+    const cur = latestState.current_page;
+    // Only the pages selected in "Page Range" can be previewed (all pages if the range is empty)
+    const pages = (latestState.preview_pages && latestState.preview_pages.length)
+      ? latestState.preview_pages
+      : Array.from({ length: curPdf.total_pages }, (_, i) => i + 1);
+    let nextP;
+    if (delta > 0) {
+      const f = pages.find(p => p > cur);
+      nextP = f !== undefined ? f : pages[pages.length - 1];
+    } else {
+      const f = [...pages].reverse().find(p => p < cur);
+      nextP = f !== undefined ? f : pages[0];
+    }
+    await fetch(API + '/set_preview_page', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pdf_idx: latestState.current_index, page_num: nextP })
+    });
+    pollStatus();
+  }
+
+  // Drag & Drop support (Files + Folders)
+  const dropZone = document.getElementById('dropZone');
+  dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+  dropZone.addEventListener('drop', async e => {
+    e.preventDefault();
+    dropZone.classList.remove('dragover');
+    let pdfFiles = [];
+
+    async function traverseEntry(entry) {
+      if (entry.isFile) {
+        const file = await new Promise(res => entry.file(res));
+        if (file.name.toLowerCase().endsWith('.pdf')) pdfFiles.push(file);
+      } else if (entry.isDirectory) {
+        const reader = entry.createReader();
+        let allEntries = [];
+        let batch;
+        do {
+          batch = await new Promise(res => reader.readEntries(res));
+          allEntries = allEntries.concat(batch);
+        } while (batch.length > 0);
+        for (let ent of allEntries) await traverseEntry(ent);
+      }
+    }
+
+    if (e.dataTransfer.items) {
+      const entries = [];
+      for (let i = 0; i < e.dataTransfer.items.length; i++) {
+        const entry = e.dataTransfer.items[i].webkitGetAsEntry();
+        if (entry) entries.push(entry);
+      }
+      for (let ent of entries) {
+        await traverseEntry(ent);
+      }
+    } else {
+      pdfFiles = Array.from(e.dataTransfer.files);
+    }
+    uploadFileArray(pdfFiles);
+  });
+
+  function handleFiles(fileList) {
+    uploadFileArray(Array.from(fileList));
+  }
+
+  async function uploadFileArray(files) {
+    const pdfs = files.filter(f => f.name.toLowerCase().endsWith('.pdf'));
+    if (!pdfs.length) return;
+    const formData = new FormData();
+    pdfs.forEach(f => formData.append('files', f));
+    await fetch(API + '/upload', { method: 'POST', body: formData });
+    pollStatus();
+  }
+
+  async function removeFile(idx) {
+    await fetch(`${API}/remove/${idx}`, { method: 'POST' });
+    lastPreviewKey = '';
+    pollStatus();
+  }
+
+  function getSettings() {
+    return {
+      printer: document.getElementById('printerSelect').value,
+      last_first: false,
+      back_rotate: document.getElementById('backRotateSelect').value === 'true',
+      color_mode: colorMode,
+      quality: qualityMode,
+      ink: inkMode,
+      accuracy: accuracyMode,
+      scale_mode: getScaleMode(),
+      scale_pct: getScalePct(),
+      orientation: orientationMode,
+      page_range: document.getElementById('pageRange').value.trim()
+    };
+  }
+
+  async function startPrinting() {
+    const btn = document.getElementById('startBtn');
+    btn.disabled = true;
+    try {
+      const res = await fetch(API + '/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(getSettings())
+      });
+      const d = await res.json();
+      if (d.status === 'error' && d.message) document.getElementById('statusMessage').innerText = d.message;
+    } catch (e) {}
+    pollStatus();
+  }
+
+  async function continuePrinting() {
+    const btn = document.getElementById('continueBtn');
+    btn.disabled = true;
+    await fetch(API + '/continue', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(getSettings())
+    });
+    pollStatus();
+  }
+
+  async function resetAll() {
+    await fetch(API + '/reset', { method: 'POST' });
+    document.getElementById('fileInput').value = '';
+    document.getElementById('folderInput').value = '';
+    lastPreviewKey = '';
+    pollStatus();
+  }
+
+  // Keyboard shortcuts: Enter/Space for Continue, ArrowLeft/Right for Preview Page
+  document.addEventListener('keydown', e => {
+    if (!latestState) return;
+    const contBtn = document.getElementById('continueBtn');
+    if ((e.key === 'Enter' || e.key === ' ') && contBtn.style.display !== 'none' && !contBtn.disabled) {
+      e.preventDefault();
+      continuePrinting();
+    } else if (e.key === 'ArrowLeft' && document.getElementById('prevPageBtn').style.display !== 'none') {
+      changePreviewPage(-1);
+    } else if (e.key === 'ArrowRight' && document.getElementById('nextPageBtn').style.display !== 'none') {
+      changePreviewPage(1);
+    }
+  });
+
+  async function pollStatus() {
+    try {
+      const res = await fetch(API + '/status');
+      const data = await res.json();
+      latestState = data;
+
+      if (data.color_mode && data.color_mode !== colorMode) {
+        applyColorButtons(data.color_mode);
+      }
+      // After a page reload, show the settings the server still holds (only the first time)
+      if (!settingsFromServerDone) {
+        settingsFromServerDone = true;
+        if (data.orientation) applyOrientationButtons(data.orientation);
+        if (data.ink) applyInkButtons(data.ink);
+        if (data.accuracy) applyAccuracyButtons(data.accuracy);
+        if (data.quality) setQualityButtonsOnly(data.quality);
+        if (typeof data.back_rotate === 'boolean') document.getElementById('backRotateSelect').value = String(data.back_rotate);
+        document.getElementById('pageRange').value = data.page_range || '';
+      }
+
+      // Page-range feedback line
+      const rangeInfo = document.getElementById('rangeInfo');
+      if (data.page_range_error) {
+        rangeInfo.className = 'range-info bad';
+        rangeInfo.innerText = '⚠ ' + data.page_range_error;
+      } else if ((data.page_range || '').trim() && data.preview_pages && data.preview_pages.length) {
+        const n = data.preview_pages.length;
+        rangeInfo.className = 'range-info';
+        rangeInfo.innerText = `✔ ${n} page${n === 1 ? '' : 's'} selected → ${Math.ceil(n / 2)} sheet${Math.ceil(n / 2) === 1 ? '' : 's'}. Preview shows only these pages.` + (data.page_range_warning ? ' ⚠ ' + data.page_range_warning : '');
+      } else {
+        rangeInfo.className = 'range-info';
+        rangeInfo.innerText = '';
+      }
+
+      document.getElementById('queueCount').innerText = data.queue.length;
+      const qBox = document.getElementById('queueList');
+      const isBusy = (data.phase === 'PRINTING_ODD' || data.phase === 'PRINTING_EVEN');
+
+      const canStart = (data.phase === 'IDLE' || data.phase === 'COMPLETED');
+      document.getElementById('startBtn').disabled = !canStart || data.queue.length === 0;
+
+      if (data.queue.length === 0) {
+        qBox.innerHTML = '<div style="color:#94a3b8; font-size:13px; text-align:center; padding:12px;">No files yet</div>';
+      } else {
+        qBox.innerHTML = data.queue.map((item, i) => {
+          let cls = 'queue-item';
+          if (i < data.current_index || data.phase === 'COMPLETED') cls += ' done';
+          else if (i === data.current_index) cls += ' active';
+          const canRemove = !isBusy && (canStart || i > data.current_index);
+          const delBtn = canRemove ? `<button class="remove-btn" title="Remove" onclick="removeFile(${i})">✕</button>` : '';
+          return `<div class="${cls}">
+                    <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${i + 1}. ${item.name}</span>
+                    <span style="display:flex; align-items:center; gap:6px; white-space:nowrap;">${item.total_pages} page${item.total_pages === 1 ? '' : 's'} ${delBtn}</span>
+                  </div>`;
+        }).join('');
+      }
+
+      document.getElementById('phaseBadge').innerText = data.phase;
+      document.getElementById('statusMessage').innerText = data.message;
+      document.getElementById('spoolerStepText').innerText = data.spooler_step ? `Status: ${data.spooler_step}` : '';
+
+      const banner = document.getElementById('actionBanner');
+      const contBtn = document.getElementById('continueBtn');
+      banner.className = 'action-banner';
+      contBtn.style.display = 'none';
+      contBtn.disabled = false;
+
+      if (data.phase === 'WAIT_FLIP') {
+        banner.classList.add('warning');
+        contBtn.style.display = 'inline-block';
+        contBtn.innerText = 'Pages flipped - Continue (Back Sides) ➡️';
+      } else if (data.phase === 'WAIT_NEXT_PDF') {
+        banner.classList.add('success');
+        contBtn.style.display = 'inline-block';
+        contBtn.innerText = `Print next PDF (PDF #${data.current_index + 2}) ➡️`;
+      } else if (data.phase === 'PAUSED_ERROR') {
+        banner.classList.add('error');
+        contBtn.style.display = 'inline-block';
+        contBtn.innerText = 'Problem fixed - Resume Print 🔄';
+      } else if (data.phase === 'COMPLETED') {
+        banner.classList.add('success');
+      }
+
+      const isWaitPhase = (data.phase === 'WAIT_FLIP' || data.phase === 'WAIT_NEXT_PDF');
+      const prevBtn = document.getElementById('prevPageBtn');
+      const nextBtn = document.getElementById('nextPageBtn');
+      const progFill = document.getElementById('progressFill');
+
+      if (data.queue.length > 0 && data.current_index < data.queue.length) {
+        const curPdf = data.queue[data.current_index];
+        const modeLabel = colorMode === 'bw' ? 'B&W' : 'Color';
+        // position of the shown page inside the selection -> which sheet and which side
+        const sel = (data.preview_pages && data.preview_pages.length) ? data.preview_pages : [];
+        const pos = sel.indexOf(data.current_page);
+        const sideInfo = pos >= 0 ? ` · Sheet ${Math.floor(pos / 2) + 1} ${pos % 2 === 0 ? 'front' : 'back'}` : '';
+        const heading = isBusy ? '🖨️ Printing now' : 'Live Preview';
+        document.getElementById('previewTitle').innerHTML = `<strong>${heading} (${modeLabel}):</strong> PDF ${data.current_index + 1}/${data.queue.length} · ${curPdf.name} — Page ${data.current_page} / ${curPdf.total_pages}${sideInfo}`;
+        
+        const jobTotal = data.job_total > 0 ? data.job_total : curPdf.total_pages;
+        const pct = jobTotal > 0 ? Math.min(100, Math.round((data.printed_in_pdf / jobTotal) * 100)) : 0;
+        progFill.style.width = `${pct}%`;
+
+        prevBtn.style.display = (!isBusy && !isWaitPhase) ? 'inline-block' : 'none';
+        nextBtn.style.display = (!isBusy && !isWaitPhase) ? 'inline-block' : 'none';
+        if (sel.length) {
+          prevBtn.disabled = data.current_page <= sel[0];
+          nextBtn.disabled = data.current_page >= sel[sel.length - 1];
+        }
+
+        if (!isWaitPhase) refreshPreviewImage(data.current_index, data.current_page, false);
+      } else {
+        progFill.style.width = '0%';
+        prevBtn.style.display = 'none';
+        nextBtn.style.display = 'none';
+        document.getElementById('previewTitle').innerHTML = `<strong>Live Preview:</strong> Waiting...`;
+        document.getElementById('layoutInfo').style.display = 'none';
+        document.getElementById('previewImg').style.display = 'none';
+        document.getElementById('previewPlaceholder').style.display = 'block';
+      }
+      updateFlipStage(data, isWaitPhase);
+    } catch (e) {
+      // Ignore errors while the server is restarting
+    }
+  }
+
+  // Fill the printer list from the backend
+  async function loadPrinters() {
+    const sel = document.getElementById('printerSelect');
+    try {
+      const res = await fetch(API + '/printers');
+      const d = await res.json();
+      sel.innerHTML = '';
+      if (!d.printers || !d.printers.length) {
+        sel.innerHTML = '<option value="">No printer on this server</option>';
+        return;
+      }
+      d.printers.forEach(p => {
+        const o = document.createElement('option');
+        o.value = p; o.textContent = p;
+        if (p === d.default) o.selected = true;
+        sel.appendChild(o);
+      });
+    } catch (e) {
+      sel.innerHTML = '<option value="">Cannot reach the backend</option>';
+    }
+  }
+  loadPrinters();
+
+  applyZoom();
+  setInterval(pollStatus, 650);
+</script>
+</body>
+</html>
